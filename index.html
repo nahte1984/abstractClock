@@ -43,11 +43,14 @@
             cursor: pointer;
             box-shadow: 0 4px 12px rgba(255,255,255,0.2);
             transition: transform 0.2s, box-shadow 0.2s;
+            outline: none;
+            -webkit-tap-highlight-color: transparent;
+            transform-origin: center;
         }
 
         #start-btn:active {
-            transform: scale(0.95);
-            box-shadow: 0 2px 6px rgba(255,255,255,0.2);
+            transform: scale(0.96);
+            box-shadow: 0 2px 4px rgba(255,255,255,0.2);
         }
 
         /* 主畫布樣式，固定尺寸 */
@@ -87,14 +90,25 @@
 
         // 監聽視窗大小改變，決定畫布是要橫向還是直向
         function handleResize() {
+            // 取得螢幕的像素密度 (Retina display 通常是 2 或 3)
+            const dpr = window.devicePixelRatio || 1; 
+
             if (window.innerWidth > window.innerHeight) {
                 isLandscape = true;
-                canvas.width = SQUARE_SIZE * 3; // 1800
-                canvas.height = SQUARE_SIZE;    // 600
+                // canvas 的真實物理像素維持 1800x600
+                canvas.width = SQUARE_SIZE * 3; 
+                canvas.height = SQUARE_SIZE;    
+                // CSS 顯示大小根據密度進行除算，確保 1:1 物理像素對應
+                canvas.style.width = (SQUARE_SIZE * 3 / dpr) + 'px'; 
+                canvas.style.height = (SQUARE_SIZE / dpr) + 'px';
             } else {
                 isLandscape = false;
-                canvas.width = SQUARE_SIZE;     // 600
-                canvas.height = SQUARE_SIZE * 3;// 1800
+                // canvas 的真實物理像素維持 600x1800
+                canvas.width = SQUARE_SIZE;     
+                canvas.height = SQUARE_SIZE * 3;
+                // CSS 顯示大小根據密度進行除算，確保 1:1 物理像素對應
+                canvas.style.width = (SQUARE_SIZE / dpr) + 'px'; 
+                canvas.style.height = (SQUARE_SIZE * 3 / dpr) + 'px';
             }
         }
 
