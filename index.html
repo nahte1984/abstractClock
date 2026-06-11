@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Abstract Clock</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            background-color: #000000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: auto;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        /* 初始啟動畫面的樣式 */
+        #start-screen {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #000000;
+            z-index: 10;
+        }
+
+        #start-btn {
+            background-color: #ffffff;
+            color: #000000;
+            border: none;
+            border-radius: 30px;
+            padding: 18px 36px;
+            font-size: 18px;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(255,255,255,0.2);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        #start-btn:active {
+            transform: scale(0.95);
+            box-shadow: 0 2px 6px rgba(255,255,255,0.2);
+        }
+
+        /* 主畫布樣式，固定尺寸 */
+        #clock-canvas {
+            display: none; /* 取得權限前隱藏 */
+        }
+    </style>
+</head>
+<body>
+
+    <div id="start-screen">
+        <button id="start-btn">🅰🅱🆂🆃🆁🅰🅲🆃🄲🄻🄾🄲🄺</button>
+    </div>
+
+    <canvas id="clock-canvas"></canvas>
+
+    <script>
+        const startBtn = document.getElementById('start-btn');
+        const startScreen = document.getElementById('start-screen');
+        const canvas = document.getElementById('clock-canvas');
+        
+        // 使用 willReadFrequently 優化會被頻繁取樣的畫布
+        const ctx = canvas.getContext('2d');
+        
+        // 建立離屏 Canvas，用於處理攝影機影像裁切與提取像素
+        const offscreenCanvas = document.createElement('canvas');
+        offscreenCanvas.width = 600;
+        offscreenCanvas.height = 600;
+        const offCtx = offscreenCanvas.getContext('2d', { willReadFrequently: true });
+
+        const video = document.createElement('video');
+        video.playsInline = true;
+        video.muted = true;
+
+        let isLandscape = true;
+        const SQUARE_SIZE = 600;
+
+        // 監聽視窗大小改變，決定畫布是要橫向還是直向
+        function handleResize() {
+            if (window.innerWidth > window.innerHeight) {
+                isLandscape = true;
+                canvas.width = SQUARE_SIZE * 3; // 1800
+                canvas.height = SQUARE_SIZE;    // 600
+            } else {
+                isLandscape = false;
+                canvas.width = SQUARE_SIZE;     // 600
+                canvas.height = SQUARE_SIZE * 3;// 1800
+            }
+        }
+
+        window.addEventListener('resize', handleResize);
+
+        // 點擊按鈕事件
+        startBtn.addEventListener('click', async () => {
+            try {
+                let stream;
+                try {
+                    // 優先請求後置鏡頭
+                    stream = await navigator.mediaDevices.getUserMedia({
+                        video: { facingMode: { exact: "environment" } }
+                    });
+                } catch (err) {
+                    // 如果沒有後置鏡頭(如桌機)或不支援，退回請求預設攝影機
+                    stream = await navigator.mediaDevices.getUserMedia({
+                        video: true
+                    });
+                }
+                
+                video.srcObject = stream;
+                video.play();
+                
+                // 隱藏啟動按鈕，顯示畫布
+                startScreen.style.display = 'none';
+                canvas.style.display = 'block';
+                
+                handleResize(); // 初始化畫布尺寸
+                requestAnimationFrame(drawClock);
+            } catch (err) {
+                alert('無法取得攝影機權限，請確認瀏覽器設定。');
+                console.error(err);
+            }
+        });
+
+        function drawClock() {
+            // 持續呼叫自己以維持動畫循環
+            requestAnimationFrame(drawClock);
+
+            // 確保影像有載入足夠的資料再進行運算
+            if (video.readyState < video.HAVE_CURRENT_DATA) return;
+
+            // 1. 將攝影機畫面正中央裁切成 1:1，並繪製到 600x600 的離屏 Canvas
+            const minDim = Math.min(video.videoWidth, video.videoHeight);
+            const sx = (video.videoWidth - minDim) / 2;
+            const sy = (video.videoHeight - minDim) / 2;
+            offCtx.drawImage(video, sx, sy, minDim, minDim, 0, 0, SQUARE_SIZE, SQUARE_SIZE);
+
+            // 2. 獲取這 600x600 畫面的所有像素資料
+            const imgData = offCtx.getImageData(0, 0, SQUARE_SIZE, SQUARE_SIZE).data;
+
+            // 3. 取得目前時間
+            const now = new Date();
+            const h = now.getHours();
+            const m = now.getMinutes();
+            const s = now.getSeconds();
+
+            // 4. 清空主畫布 (避免不預期的殘影)
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 5. 分別繪製時、分、秒的三個區塊
+            drawSquare(h, 0, imgData);
+            drawSquare(m, 1, imgData);
+            drawSquare(s, 2, imgData);
+        }
+
+        // 核心繪製邏輯
+        function drawSquare(value, index, imgData) {
+            let offsetX = 0;
+            let offsetY = 0;
+
+            // 根據目前是直橫式，決定方塊的起始位置偏移量
+            if (isLandscape) {
+                offsetX = index * SQUARE_SIZE;
+            } else {
+                offsetY = index * SQUARE_SIZE;
+            }
+
+            // 處理數字歸零的特殊情況
+            if (value === 0) {
+                ctx.fillStyle = '#313131';
+                ctx.fillRect(offsetX, offsetY, SQUARE_SIZE, SQUARE_SIZE);
+                return;
+            }
+
+            // 畫出對應數量的色塊 (value x value)
+            for (let y = 0; y < value; y++) {
+                // 確保整數邊界，避免 sub-pixel 細線
+                const y1 = Math.floor((y * SQUARE_SIZE) / value);
+                const y2 = Math.floor(((y + 1) * SQUARE_SIZE) / value);
+                const blockHeight = y2 - y1;
+
+                for (let x = 0; x < value; x++) {
+                    const x1 = Math.floor((x * SQUARE_SIZE) / value);
+                    const x2 = Math.floor(((x + 1) * SQUARE_SIZE) / value);
+                    const blockWidth = x2 - x1;
+
+                    // 計算該小方塊正中心的座標 (cx, cy)
+                    const cx = Math.floor(((x + 0.5) * SQUARE_SIZE) / value);
+                    const cy = Math.floor(((y + 0.5) * SQUARE_SIZE) / value);
+
+                    // 在一維陣列 imgData 裡找到該中心像素的 RGB 索引
+                    const pixelIndex = (cy * SQUARE_SIZE + cx) * 4;
+                    const r = imgData[pixelIndex];
+                    const g = imgData[pixelIndex + 1];
+                    const b = imgData[pixelIndex + 2];
+
+                    // 設定顏色並繪製小色塊
+                    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+                    ctx.fillRect(offsetX + x1, offsetY + y1, blockWidth, blockHeight);
+                }
+            }
+        }
+    </script>
+</body>
+</html>
