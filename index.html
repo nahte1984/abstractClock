@@ -2,8 +2,8 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>🄰🄱🅂🅃🅁🄰🄲🅃🅲🅻🅾🅲🅺 v1.3</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>🄰🄱🅂🅃🅁🄰🄲🅃🅲🅻🅾🅲🅺 v1.4</title>
     <style>
         * {
             box-sizing: border-box;
@@ -18,6 +18,9 @@
             justify-content: center;
             align-items: center;
             overflow: hidden;
+            touch-action: none; /* 取消所有預設手勢操作，徹底避免連點放大 */
+            -webkit-user-select: none;
+            user-select: none;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
         }
 
@@ -60,6 +63,7 @@
             top: 50%;
             left: 50%;
             transform: translate(-50%, -50%);
+            cursor: pointer;
         }
     </style>
 </head>
@@ -91,6 +95,63 @@
 
         let isLandscape = true;
         const SQUARE_SIZE = 600;
+
+        // --- 新增：色彩循環與平滑過渡 (Easing) 邏輯 ---
+        let colorState = 0; // 0: 原色, 1: 高彩(100%飽和度), 2: 灰階
+        let currentWeights = [1, 0, 0];
+        let targetWeights = [1, 0, 0];
+
+        // 點擊畫面任一處切換色彩狀態 (排除啟動按鈕)
+        window.addEventListener('pointerdown', (e) => {
+            if (e.target === startBtn) return;
+            colorState = (colorState + 1) % 3;
+            targetWeights = [0, 0, 0];
+            targetWeights[colorState] = 1;
+        });
+
+        // 輔助函式：RGB 轉 HSL
+        function rgbToHsl(r, g, b) {
+            r /= 255; g /= 255; b /= 255;
+            const max = Math.max(r, g, b), min = Math.min(r, g, b);
+            let h, s, l = (max + min) / 2;
+            if (max === min) {
+                h = s = 0; // 灰色
+            } else {
+                const d = max - min;
+                s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+                switch (max) {
+                    case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+                    case g: h = (b - r) / d + 2; break;
+                    case b: h = (r - g) / d + 4; break;
+                }
+                h /= 6;
+            }
+            return [h, s, l];
+        }
+
+        // 輔助函式：HSL 轉 RGB
+        function hslToRgb(h, s, l) {
+            let r, g, b;
+            if (s === 0) {
+                r = g = b = l; // 灰色
+            } else {
+                const hue2rgb = (p, q, t) => {
+                    if (t < 0) t += 1;
+                    if (t > 1) t -= 1;
+                    if (t < 1/6) return p + (q - p) * 6 * t;
+                    if (t < 1/2) return q;
+                    if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+                    return p;
+                };
+                const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+                const p = 2 * l - q;
+                r = hue2rgb(p, q, h + 1/3);
+                g = hue2rgb(p, q, h);
+                b = hue2rgb(p, q, h - 1/3);
+            }
+            return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+        }
+        // ---------------------------------------------
 
         // 監聽視窗大小改變，決定畫布是要橫向還是直向
         function handleResize() {
@@ -144,7 +205,7 @@
                 handleResize(); // 初始化畫布尺寸
                 requestAnimationFrame(drawClock);
             } catch (err) {
-                alert('無法取得攝影機權限，請確認瀏覽器設定。');
+                alert('camera permission Please!');
                 console.error(err);
             }
         });
@@ -155,6 +216,11 @@
 
             // 確保影像有載入足夠的資料再進行運算
             if (video.readyState < video.HAVE_CURRENT_DATA) return;
+
+            // --- 每幀更新顏色狀態的權重，產生平滑過渡 (Easing) 效果 ---
+            currentWeights[0] += (targetWeights[0] - currentWeights[0]) * 0.1;
+            currentWeights[1] += (targetWeights[1] - currentWeights[1]) * 0.1;
+            currentWeights[2] += (targetWeights[2] - currentWeights[2]) * 0.1;
 
             // 1. 將攝影機畫面正中央裁切成 1:1，並繪製到 600x600 的離屏 Canvas
             const minDim = Math.min(video.videoWidth, video.videoHeight);
@@ -218,9 +284,31 @@
 
                     // 在一維陣列 imgData 裡找到該中心像素的 RGB 索引
                     const pixelIndex = (cy * SQUARE_SIZE + cx) * 4;
-                    const r = imgData[pixelIndex];
-                    const g = imgData[pixelIndex + 1];
-                    const b = imgData[pixelIndex + 2];
+                    let r = imgData[pixelIndex];
+                    let g = imgData[pixelIndex + 1];
+                    let b = imgData[pixelIndex + 2];
+
+                    // --- 處理色彩狀態變換與渲染 ---
+                    // 若當前並非完全處於"原色"狀態，則進行 HSL 動態插值換算
+                    if (currentWeights[0] < 0.995) {
+                        const [h, s, l] = rgbToHsl(r, g, b);
+                        
+                        // 確保權重總和為 1 以避免數學誤差
+                        const sum = currentWeights[0] + currentWeights[1] + currentWeights[2];
+                        const w0 = currentWeights[0] / sum; // 原色權重
+                        const w1 = currentWeights[1] / sum; // 高彩權重 (S=1.0)
+                        const w2 = currentWeights[2] / sum; // 灰階權重 (S=0.0)
+                        
+                        // 根據權重計算出混和後的目標飽和度
+                        const targetS = s * w0 + 1.0 * w1 + 0.0 * w2;
+                        
+                        // 轉回 RGB 並覆蓋舊數值
+                        const newRgb = hslToRgb(h, targetS, l);
+                        r = newRgb[0];
+                        g = newRgb[1];
+                        b = newRgb[2];
+                    }
+                    // ------------------------------
 
                     // 設定顏色並繪製小色塊
                     ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
