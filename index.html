@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>🄰🄱🅂🅃🅁🄰🄲🅃🅲🅻🅾🅲🅺</title>
+    <title>🄰🄱🅂🅃🅁🄰🄲🅃🅲🅻🅾🅲🅺 v1.3</title>
     <style>
         * {
             box-sizing: border-box;
@@ -123,12 +123,12 @@
             try {
                 let stream;
                 try {
-                    // 優先請求後置鏡頭
+                    // 優先請求前置鏡頭
                     stream = await navigator.mediaDevices.getUserMedia({
-                        video: { facingMode: { exact: "environment" } }
+                        video: { facingMode: "user" }
                     });
                 } catch (err) {
-                    // 如果沒有後置鏡頭(如桌機)或不支援，退回請求預設攝影機
+                    // 如果沒有前置鏡頭或不支援，退回請求預設攝影機
                     stream = await navigator.mediaDevices.getUserMedia({
                         video: true
                     });
