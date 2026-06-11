@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>🄰🄱🅂🅃🅁🄰🄲🅃🅲🅻🅾🅲🅺 v1.4</title>
+    <title>🄰🄱🅂🅃🅁🄰🄲🅃🅲🅻🅾🅲🅺 v1.5</title>
     <style>
         * {
             box-sizing: border-box;
@@ -95,6 +95,11 @@
 
         let isLandscape = true;
         const SQUARE_SIZE = 600;
+
+        // --- 新增：快取變數，用於控制一秒取樣一次 ---
+        let lastSampledSecond = -1;
+        let cachedImgData = null;
+        let cachedH = 0, cachedM = 0, cachedS = 0;
 
         // --- 新增：色彩循環與平滑過渡 (Easing) 邏輯 ---
         let colorState = 0; // 0: 原色, 1: 高彩(100%飽和度), 2: 灰階
@@ -218,33 +223,42 @@
             if (video.readyState < video.HAVE_CURRENT_DATA) return;
 
             // --- 每幀更新顏色狀態的權重，產生平滑過渡 (Easing) 效果 ---
+            // 這裡保持 60fps 執行，確保轉換動畫流暢
             currentWeights[0] += (targetWeights[0] - currentWeights[0]) * 0.1;
             currentWeights[1] += (targetWeights[1] - currentWeights[1]) * 0.1;
             currentWeights[2] += (targetWeights[2] - currentWeights[2]) * 0.1;
 
-            // 1. 將攝影機畫面正中央裁切成 1:1，並繪製到 600x600 的離屏 Canvas
-            const minDim = Math.min(video.videoWidth, video.videoHeight);
-            const sx = (video.videoWidth - minDim) / 2;
-            const sy = (video.videoHeight - minDim) / 2;
-            offCtx.drawImage(video, sx, sy, minDim, minDim, 0, 0, SQUARE_SIZE, SQUARE_SIZE);
-
-            // 2. 獲取這 600x600 畫面的所有像素資料
-            const imgData = offCtx.getImageData(0, 0, SQUARE_SIZE, SQUARE_SIZE).data;
-
-            // 3. 取得目前時間
             const now = new Date();
-            const h = now.getHours();
-            const m = now.getMinutes();
-            const s = now.getSeconds();
+            const currentSecond = now.getSeconds();
+
+            // 若秒數改變，則在當下更新攝影機取樣與時間快取 (一秒觸發一次)
+            if (currentSecond !== lastSampledSecond) {
+                lastSampledSecond = currentSecond;
+                cachedH = now.getHours();
+                cachedM = now.getMinutes();
+                cachedS = currentSecond;
+
+                // 1. 將攝影機畫面正中央裁切成 1:1，並繪製到 600x600 的離屏 Canvas
+                const minDim = Math.min(video.videoWidth, video.videoHeight);
+                const sx = (video.videoWidth - minDim) / 2;
+                const sy = (video.videoHeight - minDim) / 2;
+                offCtx.drawImage(video, sx, sy, minDim, minDim, 0, 0, SQUARE_SIZE, SQUARE_SIZE);
+
+                // 2. 獲取這 600x600 畫面的所有像素資料，快取起來供這一秒內使用
+                cachedImgData = offCtx.getImageData(0, 0, SQUARE_SIZE, SQUARE_SIZE).data;
+            }
+
+            // 確保有取樣到資料才進行後續繪製
+            if (!cachedImgData) return;
 
             // 4. 清空主畫布 (避免不預期的殘影)
             ctx.fillStyle = '#000000';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-            // 5. 分別繪製時、分、秒的三個區塊
-            drawSquare(h, 0, imgData);
-            drawSquare(m, 1, imgData);
-            drawSquare(s, 2, imgData);
+            // 5. 分別繪製時、分、秒的三個區塊，使用快取的時間與影像資料
+            drawSquare(cachedH, 0, cachedImgData);
+            drawSquare(cachedM, 1, cachedImgData);
+            drawSquare(cachedS, 2, cachedImgData);
         }
 
         // 核心繪製邏輯
